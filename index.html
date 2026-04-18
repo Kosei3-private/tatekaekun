@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>立替くん</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="立替くん">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', sans-serif;
+      background: #f1f5f9;
+      color: #1e293b;
+      min-height: 100vh;
+    }
+
+    header {
+      background: #4f46e5;
+      color: white;
+      padding: 16px 20px;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      box-shadow: 0 2px 8px rgba(79,70,229,0.3);
+    }
+
+    header span { font-size: 13px; font-weight: 400; opacity: 0.8; margin-left: 8px; }
+
+    .tab-bar {
+      display: flex;
+      background: white;
+      border-bottom: 1px solid #e2e8f0;
+      position: sticky;
+      top: 57px;
+      z-index: 9;
+    }
+
+    .tab {
+      flex: 1;
+      padding: 14px;
+      text-align: center;
+      font-size: 14px;
+      font-weight: 600;
+      color: #94a3b8;
+      cursor: pointer;
+      border-bottom: 3px solid transparent;
+      transition: all 0.2s;
+    }
+
+    .tab.active {
+      color: #4f46e5;
+      border-bottom-color: #4f46e5;
+    }
+
+    .page { display: none; padding: 20px; }
+    .page.active { display: block; }
+
+    /* Form */
+    .card {
+      background: white;
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+      margin-bottom: 16px;
+    }
+
+    .field { margin-bottom: 16px; }
+
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #64748b;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 10px;
+      font-size: 16px;
+      font-family: inherit;
+      color: #1e293b;
+      background: #f8fafc;
+      transition: border-color 0.2s;
+      -webkit-appearance: none;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: #4f46e5;
+      background: white;
+    }
+
+    textarea { resize: none; height: 80px; }
+
+    .payment-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .payment-btn {
+      padding: 12px 8px;
+      border: 2px solid #e2e8f0;
+      border-radius: 10px;
+      background: #f8fafc;
+      font-size: 14px;
+      font-weight: 600;
+      color: #64748b;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.2s;
+    }
+
+    .payment-btn.selected {
+      border-color: #4f46e5;
+      background: #eef2ff;
+      color: #4f46e5;
+    }
+
+    .submit-btn {
+      width: 100%;
+      padding: 16px;
+      background: #4f46e5;
+      color: white;
+      border: none;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      letter-spacing: 0.05em;
+    }
+
+    .submit-btn:active { transform: scale(0.98); background: #4338ca; }
+    .submit-btn:disabled { background: #94a3b8; cursor: not-allowed; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 30px;
+      left: 50%;
+      transform: translateX(-50%) translateY(100px);
+      background: #1e293b;
+      color: white;
+      padding: 12px 24px;
+      border-radius: 50px;
+      font-size: 14px;
+      font-weight: 600;
+      transition: transform 0.3s ease;
+      z-index: 100;
+      white-space: nowrap;
+    }
+
+    .toast.show { transform: translateX(-50%) translateY(0); }
+    .toast.error { background: #ef4444; }
+
+    /* Records */
+    .summary-bar {
+      background: #4f46e5;
+      color: white;
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .summary-bar .label { font-size: 12px; opacity: 0.8; margin-bottom: 4px; }
+    .summary-bar .amount { font-size: 28px; font-weight: 700; }
+    .summary-bar .sub { font-size: 12px; opacity: 0.8; }
+
+    .filter-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+
+    .filter-chip {
+      flex-shrink: 0;
+      padding: 6px 14px;
+      border-radius: 50px;
+      border: 1.5px solid #e2e8f0;
+      background: white;
+      font-size: 13px;
+      font-weight: 600;
+      color: #64748b;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .filter-chip.active {
+      border-color: #4f46e5;
+      background: #eef2ff;
+      color: #4f46e5;
+    }
+
+    .record-item {
+      background: white;
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 10px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .record-left { flex: 1; }
+    .record-name { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+    .record-meta { font-size: 12px; color: #94a3b8; }
+    .record-meta .method-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 50px;
+      font-size: 11px;
+      font-weight: 600;
+      margin-right: 6px;
+    }
+
+    .badge-credit { background: #fef3c7; color: #d97706; }
+    .badge-paypay { background: #fee2e2; color: #dc2626; }
+    .badge-cash { background: #dcfce7; color: #16a34a; }
+    .badge-other { background: #f1f5f9; color: #64748b; }
+
+    .record-right { text-align: right; margin-left: 12px; }
+    .record-amount { font-size: 18px; font-weight: 700; color: #1e293b; }
+    .record-date { font-size: 12px; color: #94a3b8; }
+
+    .record-memo { font-size: 12px; color: #64748b; margin-top: 4px; }
+
+    .empty-state {
+      text-align: center;
+      padding: 60px 20px;
+      color: #94a3b8;
+    }
+
+    .empty-state .icon { font-size: 48px; margin-bottom: 16px; }
+    .empty-state p { font-size: 14px; }
+
+    .loading {
+      text-align: center;
+      padding: 40px;
+      color: #94a3b8;
+      font-size: 14px;
+    }
+
+    /* Settings */
+    .settings-field { margin-bottom: 16px; }
+    .settings-field label { font-size: 14px; font-weight: 600; color: #1e293b; margin-bottom: 6px; }
+    .settings-field p { font-size: 12px; color: #64748b; margin-top: 4px; }
+
+    .save-btn {
+      width: 100%;
+      padding: 14px;
+      background: #10b981;
+      color: white;
+      border: none;
+      border-radius: 12px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+
+<header>立替くん <span>お母様の立替管理</span></header>
+
+<div class="tab-bar">
+  <div class="tab active" data-tab="input">＋ 記録</div>
+  <div class="tab" data-tab="list">一覧</div>
+  <div class="tab" data-tab="settings">設定</div>
+</div>
+
+<!-- 記録ページ -->
+<div class="page active" id="page-input">
+  <div class="card">
+    <div class="field">
+      <label>日付</label>
+      <input type="date" id="date">
+    </div>
+
+    <div class="field">
+      <label>名目</label>
+      <input type="text" id="name" placeholder="例：スーパー、薬局、交通費">
+    </div>
+
+    <div class="field">
+      <label>金額（円）</label>
+      <input type="number" id="amount" placeholder="0" inputmode="numeric">
+    </div>
+
+    <div class="field">
+      <label>支払い方法</label>
+      <div class="payment-grid" id="payment-grid">
+        <div class="payment-btn selected" data-method="クレジットカード">💳 クレジット</div>
+        <div class="payment-btn" data-method="PayPay">🔴 PayPay</div>
+        <div class="payment-btn" data-method="現金">💴 現金</div>
+        <div class="payment-btn" data-method="その他">… その他</div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>メモ（任意）</label>
+      <textarea id="memo" placeholder="詳細があれば..."></textarea>
+    </div>
+
+    <button class="submit-btn" id="submit-btn" onclick="submitRecord()">記録する</button>
+  </div>
+</div>
+
+<!-- 一覧ページ -->
+<div class="page" id="page-list">
+  <div class="summary-bar">
+    <div>
+      <div class="label">立替合計</div>
+      <div class="amount" id="total-amount">¥0</div>
+    </div>
+    <div style="text-align:right">
+      <div class="label">件数</div>
+      <div class="amount" id="total-count">0件</div>
+    </div>
+  </div>
+
+  <div class="filter-row" id="filter-row">
+    <div class="filter-chip active" data-filter="all">すべて</div>
+    <div class="filter-chip" data-filter="クレジットカード">💳 クレジット</div>
+    <div class="filter-chip" data-filter="PayPay">🔴 PayPay</div>
+    <div class="filter-chip" data-filter="現金">💴 現金</div>
+    <div class="filter-chip" data-filter="その他">… その他</div>
+  </div>
+
+  <div id="records-container">
+    <div class="loading">読み込み中...</div>
+  </div>
+</div>
+
+<!-- 設定ページ -->
+<div class="page" id="page-settings">
+  <div class="card">
+    <div class="settings-field">
+      <label>Google Apps Script URL</label>
+      <input type="url" id="gas-url" placeholder="https://script.google.com/macros/s/..." style="font-size:13px;">
+      <p>スプレッドシートと連携するためのURLを入力してください。<br>設定方法は同封の README を参照してください。</p>
+    </div>
+    <button class="save-btn" onclick="saveSettings()">保存する</button>
+  </div>
+
+  <div class="card" style="margin-top:16px;">
+    <div style="font-size:13px; color:#64748b; line-height:1.8;">
+      <strong>立替くん</strong> v1.0<br>
+      スマホで立替を記録 → Googleスプレッドシートに自動保存<br><br>
+      <a href="#" id="sheet-link" style="color:#4f46e5; text-decoration:none; font-weight:600;" target="_blank">📊 スプレッドシートを開く</a>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  // --- State ---
+  let selectedMethod = 'クレジットカード';
+  let allRecords = [];
+  let currentFilter = 'all';
+  let gasUrl = localStorage.getItem('gasUrl') || '';
+
+  // --- Init ---
+  document.getElementById('date').value = today();
+  document.getElementById('gas-url').value = gasUrl;
+
+  // --- Tabs ---
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      tab.classList.add('active');
+      document.getElementById('page-' + tab.dataset.tab).classList.add('active');
+      if (tab.dataset.tab === 'list') loadRecords();
+    });
+  });
+
+  // --- Payment buttons ---
+  document.querySelectorAll('.payment-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.payment-btn').forEach(b => b.classList.remove('selected'));
+      btn.classList.add('selected');
+      selectedMethod = btn.dataset.method;
+    });
+  });
+
+  // --- Filter chips ---
+  document.querySelectorAll('.filter-chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+      document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+      chip.classList.add('active');
+      currentFilter = chip.dataset.filter;
+      renderRecords();
+    });
+  });
+
+  // --- Submit ---
+  async function submitRecord() {
+    if (!gasUrl) { showToast('設定タブでURLを入力してください', true); return; }
+    const name = document.getElementById('name').value.trim();
+    const amount = document.getElementById('amount').value;
+    const date = document.getElementById('date').value;
+    const memo = document.getElementById('memo').value.trim();
+
+    if (!name) { showToast('名目を入力してください', true); return; }
+    if (!amount || Number(amount) <= 0) { showToast('金額を入力してください', true); return; }
+
+    const btn = document.getElementById('submit-btn');
+    btn.disabled = true;
+    btn.textContent = '送信中...';
+
+    try {
+      const params = new URLSearchParams({
+        action: 'add',
+        date, name, amount, method: selectedMethod, memo,
+        timestamp: new Date().toISOString()
+      });
+      await fetch(gasUrl + '?' + params.toString(), { method: 'GET', mode: 'no-cors' });
+
+      showToast('✓ 記録しました');
+      document.getElementById('name').value = '';
+      document.getElementById('amount').value = '';
+      document.getElementById('memo').value = '';
+      document.getElementById('date').value = today();
+    } catch (e) {
+      showToast('送信に失敗しました', true);
+    }
+
+    btn.disabled = false;
+    btn.textContent = '記録する';
+  }
+
+  // --- Load records ---
+  async function loadRecords() {
+    if (!gasUrl) {
+      document.getElementById('records-container').innerHTML =
+        '<div class="empty-state"><div class="icon">⚙️</div><p>設定タブでURLを入力してください</p></div>';
+      return;
+    }
+
+    document.getElementById('records-container').innerHTML = '<div class="loading">読み込み中...</div>';
+
+    try {
+      const res = await fetch(gasUrl + '?action=list');
+      const data = await res.json();
+      allRecords = data.records || [];
+      renderRecords();
+    } catch (e) {
+      document.getElementById('records-container').innerHTML =
+        '<div class="empty-state"><div class="icon">❌</div><p>読み込みに失敗しました</p></div>';
+    }
+  }
+
+  function renderRecords() {
+    const filtered = currentFilter === 'all'
+      ? allRecords
+      : allRecords.filter(r => r.method === currentFilter);
+
+    const total = filtered.reduce((s, r) => s + Number(r.amount || 0), 0);
+    document.getElementById('total-amount').textContent = '¥' + total.toLocaleString();
+    document.getElementById('total-count').textContent = filtered.length + '件';
+
+    if (filtered.length === 0) {
+      document.getElementById('records-container').innerHTML =
+        '<div class="empty-state"><div class="icon">📭</div><p>記録がありません</p></div>';
+      return;
+    }
+
+    const html = filtered.map(r => {
+      const badgeClass = {
+        'クレジットカード': 'badge-credit',
+        'PayPay': 'badge-paypay',
+        '現金': 'badge-cash',
+        'その他': 'badge-other'
+      }[r.method] || 'badge-other';
+
+      return `
+        <div class="record-item">
+          <div class="record-left">
+            <div class="record-name">${esc(r.name)}</div>
+            <div class="record-meta">
+              <span class="method-badge ${badgeClass}">${esc(r.method)}</span>
+            </div>
+            ${r.memo ? `<div class="record-memo">${esc(r.memo)}</div>` : ''}
+          </div>
+          <div class="record-right">
+            <div class="record-amount">¥${Number(r.amount).toLocaleString()}</div>
+            <div class="record-date">${formatDate(r.date)}</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    document.getElementById('records-container').innerHTML = html;
+  }
+
+  // --- Settings ---
+  function saveSettings() {
+    gasUrl = document.getElementById('gas-url').value.trim();
+    localStorage.setItem('gasUrl', gasUrl);
+    showToast('✓ 設定を保存しました');
+  }
+
+  // --- Helpers ---
+  function today() {
+    return new Date().toLocaleDateString('sv-SE');
+  }
+
+  function formatDate(d) {
+    if (!d) return '';
+    const dt = new Date(d);
+    return `${dt.getMonth()+1}/${dt.getDate()}`;
+  }
+
+  function esc(str) {
+    return String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  function showToast(msg, isError = false) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = 'toast' + (isError ? ' error' : '') + ' show';
+    setTimeout(() => t.classList.remove('show'), 2500);
+  }
+</script>
+</body>
+</html>
