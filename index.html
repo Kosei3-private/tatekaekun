@@ -130,6 +130,16 @@
       color: #4f46e5;
     }
 
+    .payment-item-grid {
+      grid-template-columns: repeat(3, 1fr);
+      margin-top: 8px;
+    }
+
+    .payment-item-grid .payment-btn {
+      font-size: 12.5px;
+      padding: 10px 6px;
+    }
+
     .submit-btn {
       width: 100%;
       padding: 16px;
@@ -234,8 +244,11 @@
     }
 
     .badge-credit { background: #fef3c7; color: #d97706; }
-    .badge-paypay { background: #fee2e2; color: #dc2626; }
+    .badge-qr { background: #fee2e2; color: #dc2626; }
     .badge-cash { background: #dcfce7; color: #16a34a; }
+    .badge-debit { background: #dbeafe; color: #2563eb; }
+    .badge-prepaid { background: #ede9fe; color: #7c3aed; }
+    .badge-point { background: #cffafe; color: #0891b2; }
     .badge-other { background: #f1f5f9; color: #64748b; }
 
     .record-right { text-align: right; margin-left: 12px; }
@@ -308,13 +321,20 @@
     </div>
 
     <div class="field">
-      <label>支払い方法</label>
+      <label>支払い手段</label>
       <div class="payment-grid" id="payment-grid">
-        <div class="payment-btn selected" data-method="クレジットカード">💳 クレジット</div>
-        <div class="payment-btn" data-method="PayPay">🔴 PayPay</div>
-        <div class="payment-btn" data-method="現金">💴 現金</div>
-        <div class="payment-btn" data-method="その他">… その他</div>
+        <div class="payment-btn selected" data-category="現金">💴 現金</div>
+        <div class="payment-btn" data-category="クレカ">💳 クレカ</div>
+        <div class="payment-btn" data-category="デビット">🏦 デビット</div>
+        <div class="payment-btn" data-category="QR決済">🔴 QR決済</div>
+        <div class="payment-btn" data-category="プリペイド">🎫 プリペイド</div>
+        <div class="payment-btn" data-category="ポイント">✨ ポイント</div>
       </div>
+    </div>
+
+    <div class="field" id="payment-item-field" style="display:none;">
+      <label>具体的な手段</label>
+      <div class="payment-grid payment-item-grid" id="payment-item-grid"></div>
     </div>
 
     <div class="field">
@@ -341,10 +361,12 @@
 
   <div class="filter-row" id="filter-row">
     <div class="filter-chip active" data-filter="all">すべて</div>
-    <div class="filter-chip" data-filter="クレジットカード">💳 クレジット</div>
-    <div class="filter-chip" data-filter="PayPay">🔴 PayPay</div>
     <div class="filter-chip" data-filter="現金">💴 現金</div>
-    <div class="filter-chip" data-filter="その他">… その他</div>
+    <div class="filter-chip" data-filter="クレカ">💳 クレカ</div>
+    <div class="filter-chip" data-filter="デビット">🏦 デビット</div>
+    <div class="filter-chip" data-filter="QR決済">🔴 QR決済</div>
+    <div class="filter-chip" data-filter="プリペイド">🎫 プリペイド</div>
+    <div class="filter-chip" data-filter="ポイント">✨ ポイント</div>
   </div>
 
   <div id="records-container">
@@ -375,8 +397,38 @@
 <div class="toast" id="toast"></div>
 
 <script>
+  // --- Payment methods (kakeiboと同じ定義) ---
+  const PAYMENT_CATEGORIES = {
+    '現金': null,
+    'クレカ': null,
+    'デビット': ['住信SBI', '三井住友'],
+    'QR決済': ['PayPay1', 'PayPay2', 'Fami Pay'],
+    'プリペイド': ['Suica', 'quoカード', 'PASMO', 'スタバカード', 'majica', 'Amazonギフトカード', 'VポイントPay', 'WAON'],
+    'ポイント': ['Ponta', 'Amazonポイント', 'Vポイント', 'リクルートポイント'],
+  };
+
+  const ITEM_TO_CATEGORY = {};
+  Object.entries(PAYMENT_CATEGORIES).forEach(([category, items]) => {
+    (items || []).forEach(item => { ITEM_TO_CATEGORY[item] = category; });
+  });
+
+  function categoryOf(method) {
+    if (PAYMENT_CATEGORIES.hasOwnProperty(method)) return method;
+    return ITEM_TO_CATEGORY[method] || 'その他';
+  }
+
+  const CATEGORY_BADGE = {
+    '現金': 'badge-cash',
+    'クレカ': 'badge-credit',
+    'デビット': 'badge-debit',
+    'QR決済': 'badge-qr',
+    'プリペイド': 'badge-prepaid',
+    'ポイント': 'badge-point',
+  };
+
   // --- State ---
-  let selectedMethod = 'クレジットカード';
+  let selectedCategory = '現金';
+  let selectedItem = '';
   let allRecords = [];
   let currentFilter = 'all';
   let gasUrl = localStorage.getItem('gasUrl') || '';
@@ -396,14 +448,41 @@
     });
   });
 
-  // --- Payment buttons ---
-  document.querySelectorAll('.payment-btn').forEach(btn => {
+  // --- Payment category buttons ---
+  document.querySelectorAll('#payment-grid .payment-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.payment-btn').forEach(b => b.classList.remove('selected'));
+      document.querySelectorAll('#payment-grid .payment-btn').forEach(b => b.classList.remove('selected'));
       btn.classList.add('selected');
-      selectedMethod = btn.dataset.method;
+      selectedCategory = btn.dataset.category;
+      selectedItem = '';
+      renderPaymentItems();
     });
   });
+
+  function renderPaymentItems() {
+    const items = PAYMENT_CATEGORIES[selectedCategory];
+    const field = document.getElementById('payment-item-field');
+    const grid = document.getElementById('payment-item-grid');
+
+    if (!items) {
+      field.style.display = 'none';
+      grid.innerHTML = '';
+      return;
+    }
+
+    field.style.display = '';
+    grid.innerHTML = items.map(item =>
+      `<div class="payment-btn" data-item="${item}">${item}</div>`
+    ).join('');
+
+    grid.querySelectorAll('.payment-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        grid.querySelectorAll('.payment-btn').forEach(b => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        selectedItem = btn.dataset.item;
+      });
+    });
+  }
 
   // --- Filter chips ---
   document.querySelectorAll('.filter-chip').forEach(chip => {
@@ -425,7 +504,11 @@
 
     if (!name) { showToast('名目を入力してください', true); return; }
     if (!amount || Number(amount) <= 0) { showToast('金額を入力してください', true); return; }
+    if (PAYMENT_CATEGORIES[selectedCategory] && !selectedItem) {
+      showToast('具体的な手段を選択してください', true); return;
+    }
 
+    const method = selectedItem || selectedCategory;
     const btn = document.getElementById('submit-btn');
     btn.disabled = true;
     btn.textContent = '送信中...';
@@ -433,7 +516,7 @@
     try {
       const params = new URLSearchParams({
         action: 'add',
-        date, name, amount, method: selectedMethod, memo,
+        date, name, amount, method, memo,
         timestamp: new Date().toISOString()
       });
       await fetch(gasUrl + '?' + params.toString(), { method: 'GET', mode: 'no-cors' });
@@ -475,7 +558,7 @@
   function renderRecords() {
     const filtered = currentFilter === 'all'
       ? allRecords
-      : allRecords.filter(r => r.method === currentFilter);
+      : allRecords.filter(r => categoryOf(r.method) === currentFilter);
 
     const total = filtered.reduce((s, r) => s + Number(r.amount || 0), 0);
     document.getElementById('total-amount').textContent = '¥' + total.toLocaleString();
@@ -488,12 +571,7 @@
     }
 
     const html = filtered.map(r => {
-      const badgeClass = {
-        'クレジットカード': 'badge-credit',
-        'PayPay': 'badge-paypay',
-        '現金': 'badge-cash',
-        'その他': 'badge-other'
-      }[r.method] || 'badge-other';
+      const badgeClass = CATEGORY_BADGE[categoryOf(r.method)] || 'badge-other';
 
       return `
         <div class="record-item">
