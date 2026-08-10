@@ -226,10 +226,71 @@
       padding: 16px;
       margin-bottom: 10px;
       box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+    }
+
+    .record-item.is-settled { opacity: 0.55; }
+
+    .record-main {
       display: flex;
       justify-content: space-between;
       align-items: center;
     }
+
+    .record-actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid #f1f5f9;
+    }
+
+    .action-btn {
+      flex: 1;
+      padding: 8px 4px;
+      border-radius: 8px;
+      border: 1.5px solid #e2e8f0;
+      background: #f8fafc;
+      font-size: 12px;
+      font-weight: 700;
+      color: #64748b;
+      cursor: pointer;
+    }
+
+    .action-btn.settle-btn.is-settled {
+      border-color: #16a34a;
+      background: #dcfce7;
+      color: #16a34a;
+    }
+
+    .action-btn.delete-btn { color: #dc2626; }
+
+    .edit-banner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #eef2ff;
+      color: #4f46e5;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 14px 20px;
+      border-radius: 14px;
+      margin-bottom: 16px;
+    }
+
+    .edit-banner.hidden { display: none; }
+    .edit-banner a { color: inherit; text-decoration: underline; cursor: pointer; }
+
+    .agg-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-bottom: 1px solid #f1f5f9;
+      font-size: 14px;
+    }
+
+    .agg-row:last-child { border-bottom: none; }
+    .agg-row .agg-label { color: #475569; font-weight: 600; }
+    .agg-row .agg-value { font-weight: 700; }
 
     .record-left { flex: 1; }
     .record-name { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
@@ -299,11 +360,16 @@
 <div class="tab-bar">
   <div class="tab active" data-tab="input">＋ 記録</div>
   <div class="tab" data-tab="list">一覧</div>
+  <div class="tab" data-tab="agg">集計</div>
   <div class="tab" data-tab="settings">設定</div>
 </div>
 
 <!-- 記録ページ -->
 <div class="page active" id="page-input">
+  <div class="edit-banner hidden" id="edit-banner">
+    <span>✏️ 記録を編集中です</span>
+    <a onclick="cancelEdit()">キャンセル</a>
+  </div>
   <div class="card">
     <div class="field">
       <label>日付</label>
@@ -350,13 +416,19 @@
 <div class="page" id="page-list">
   <div class="summary-bar">
     <div>
-      <div class="label">立替合計</div>
-      <div class="amount" id="total-amount">¥0</div>
+      <div class="label">未精算合計</div>
+      <div class="amount" id="unsettled-amount">¥0</div>
+      <div class="sub" id="unsettled-count">0件</div>
     </div>
     <div style="text-align:right">
-      <div class="label">件数</div>
-      <div class="amount" id="total-count">0件</div>
+      <div class="label">表示中合計</div>
+      <div class="amount" id="total-amount" style="font-size:20px;">¥0</div>
+      <div class="sub" id="total-count">0件</div>
     </div>
+  </div>
+
+  <div class="filter-row">
+    <div class="filter-chip" id="unsettled-toggle">🔴 未精算のみ表示</div>
   </div>
 
   <div class="filter-row" id="filter-row">
@@ -374,6 +446,18 @@
   </div>
 </div>
 
+<!-- 集計ページ -->
+<div class="page" id="page-agg">
+  <div class="card">
+    <label style="margin-bottom:10px; display:block;">月別集計</label>
+    <div id="monthly-summary"><p style="color:#94a3b8; font-size:13px;">一覧タブを開くとデータが読み込まれます</p></div>
+  </div>
+  <div class="card">
+    <label style="margin-bottom:10px; display:block;">支払い手段別集計</label>
+    <div id="category-summary"></div>
+  </div>
+</div>
+
 <!-- 設定ページ -->
 <div class="page" id="page-settings">
   <div class="card">
@@ -381,6 +465,11 @@
       <label>Google Apps Script URL</label>
       <input type="url" id="gas-url" placeholder="https://script.google.com/macros/s/..." style="font-size:13px;">
       <p>スプレッドシートと連携するためのURLを入力してください。<br>設定方法は同封の README を参照してください。</p>
+    </div>
+    <div class="settings-field">
+      <label>合言葉（任意）</label>
+      <input type="text" id="gas-pass" placeholder="GAS側で設定した場合のみ入力">
+      <p>GAS側（gas-code.gsのPASSPHRASE）で合言葉を設定した場合のみ、同じ文字列を入力してください。</p>
     </div>
     <button class="save-btn" onclick="saveSettings()">保存する</button>
   </div>
@@ -431,21 +520,34 @@
   let selectedItem = '';
   let allRecords = [];
   let currentFilter = 'all';
+  let showUnsettledOnly = false;
+  let editingId = null;
   let gasUrl = localStorage.getItem('gasUrl') || '';
+  let gasPass = localStorage.getItem('gasPass') || '';
 
   // --- Init ---
   document.getElementById('date').value = today();
   document.getElementById('gas-url').value = gasUrl;
+  document.getElementById('gas-pass').value = gasPass;
 
   // --- Tabs ---
+  function switchTab(name) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.querySelector('.tab[data-tab="' + name + '"]').classList.add('active');
+    document.getElementById('page-' + name).classList.add('active');
+    if (name === 'list' || name === 'agg') loadRecords();
+  }
+
   document.querySelectorAll('.tab').forEach(tab => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-      tab.classList.add('active');
-      document.getElementById('page-' + tab.dataset.tab).classList.add('active');
-      if (tab.dataset.tab === 'list') loadRecords();
-    });
+    tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+  });
+
+  // --- Unsettled-only toggle ---
+  document.getElementById('unsettled-toggle').addEventListener('click', function () {
+    showUnsettledOnly = !showUnsettledOnly;
+    this.classList.toggle('active', showUnsettledOnly);
+    renderRecords();
   });
 
   // --- Payment category buttons ---
@@ -494,7 +596,7 @@
     });
   });
 
-  // --- Submit ---
+  // --- Submit (add / update) ---
   async function submitRecord() {
     if (!gasUrl) { showToast('設定タブでURLを入力してください', true); return; }
     const name = document.getElementById('name').value.trim();
@@ -509,29 +611,107 @@
     }
 
     const method = selectedItem || selectedCategory;
+    const wasEditing = !!editingId;
     const btn = document.getElementById('submit-btn');
     btn.disabled = true;
-    btn.textContent = '送信中...';
+    btn.textContent = wasEditing ? '更新中...' : '送信中...';
 
     try {
       const params = new URLSearchParams({
-        action: 'add',
-        date, name, amount, method, memo,
+        action: wasEditing ? 'update' : 'add',
+        date, name, amount, method, memo, pass: gasPass,
         timestamp: new Date().toISOString()
       });
-      await fetch(gasUrl + '?' + params.toString(), { method: 'GET', mode: 'no-cors' });
+      if (wasEditing) params.set('id', editingId);
 
-      showToast('✓ 記録しました');
+      const res = await fetch(gasUrl + '?' + params.toString());
+      const data = await res.json();
+      if (data.status !== 'ok') throw new Error(data.message || '保存に失敗しました');
+
+      showToast(wasEditing ? '✓ 更新しました' : '✓ 記録しました');
+      cancelEdit();
       document.getElementById('name').value = '';
       document.getElementById('amount').value = '';
       document.getElementById('memo').value = '';
       document.getElementById('date').value = today();
     } catch (e) {
-      showToast('送信に失敗しました', true);
+      showToast(e.message || '送信に失敗しました', true);
     }
 
     btn.disabled = false;
-    btn.textContent = '記録する';
+    btn.textContent = editingId ? '更新する' : '記録する';
+  }
+
+  // --- Edit / cancel edit ---
+  function editRecord(id) {
+    const r = allRecords.find(x => String(x.id) === String(id));
+    if (!r) return;
+
+    editingId = id;
+    document.getElementById('date').value = r.date ? new Date(r.date).toLocaleDateString('sv-SE') : today();
+    document.getElementById('name').value = r.name;
+    document.getElementById('amount').value = r.amount;
+    document.getElementById('memo').value = r.memo || '';
+
+    const cat = categoryOf(r.method);
+    selectedCategory = cat;
+    selectedItem = PAYMENT_CATEGORIES[cat] ? r.method : '';
+
+    document.querySelectorAll('#payment-grid .payment-btn').forEach(b =>
+      b.classList.toggle('selected', b.dataset.category === cat));
+    renderPaymentItems();
+    if (selectedItem) {
+      document.querySelectorAll('#payment-item-grid .payment-btn').forEach(b =>
+        b.classList.toggle('selected', b.dataset.item === selectedItem));
+    }
+
+    document.getElementById('submit-btn').textContent = '更新する';
+    document.getElementById('edit-banner').classList.remove('hidden');
+    switchTab('input');
+    window.scrollTo(0, 0);
+  }
+
+  function cancelEdit() {
+    editingId = null;
+    document.getElementById('submit-btn').textContent = '記録する';
+    document.getElementById('edit-banner').classList.add('hidden');
+  }
+
+  // --- Delete ---
+  async function deleteRecordUI(id) {
+    if (!confirm('この記録を削除します。よろしいですか？')) return;
+
+    try {
+      const params = new URLSearchParams({ action: 'delete', id, pass: gasPass });
+      const res = await fetch(gasUrl + '?' + params.toString());
+      const data = await res.json();
+      if (data.status !== 'ok') throw new Error(data.message || '削除に失敗しました');
+
+      allRecords = allRecords.filter(r => String(r.id) !== String(id));
+      renderRecords();
+      renderAggregation();
+      showToast('✓ 削除しました');
+    } catch (e) {
+      showToast(e.message || '削除に失敗しました', true);
+    }
+  }
+
+  // --- Settle toggle ---
+  async function toggleSettle(id, current) {
+    const next = !current;
+    try {
+      const params = new URLSearchParams({ action: 'settle', id, settled: String(next), pass: gasPass });
+      const res = await fetch(gasUrl + '?' + params.toString());
+      const data = await res.json();
+      if (data.status !== 'ok') throw new Error(data.message || '更新に失敗しました');
+
+      const rec = allRecords.find(r => String(r.id) === String(id));
+      if (rec) rec.settled = next;
+      renderRecords();
+      showToast(next ? '✓ 精算済みにしました' : '未精算に戻しました');
+    } catch (e) {
+      showToast(e.message || '更新に失敗しました', true);
+    }
   }
 
   // --- Load records ---
@@ -545,24 +725,34 @@
     document.getElementById('records-container').innerHTML = '<div class="loading">読み込み中...</div>';
 
     try {
-      const res = await fetch(gasUrl + '?action=list');
+      const params = new URLSearchParams({ action: 'list', pass: gasPass });
+      const res = await fetch(gasUrl + '?' + params.toString());
       const data = await res.json();
+      if (data.status !== 'ok') throw new Error(data.message || '読み込みに失敗しました');
+
       allRecords = data.records || [];
       renderRecords();
+      renderAggregation();
     } catch (e) {
       document.getElementById('records-container').innerHTML =
-        '<div class="empty-state"><div class="icon">❌</div><p>読み込みに失敗しました</p></div>';
+        `<div class="empty-state"><div class="icon">❌</div><p>${esc(e.message || '読み込みに失敗しました')}</p></div>`;
     }
   }
 
   function renderRecords() {
-    const filtered = currentFilter === 'all'
+    let filtered = currentFilter === 'all'
       ? allRecords
       : allRecords.filter(r => categoryOf(r.method) === currentFilter);
+    if (showUnsettledOnly) filtered = filtered.filter(r => !r.settled);
 
     const total = filtered.reduce((s, r) => s + Number(r.amount || 0), 0);
     document.getElementById('total-amount').textContent = '¥' + total.toLocaleString();
     document.getElementById('total-count').textContent = filtered.length + '件';
+
+    const unsettled = filtered.filter(r => !r.settled);
+    const unsettledTotal = unsettled.reduce((s, r) => s + Number(r.amount || 0), 0);
+    document.getElementById('unsettled-amount').textContent = '¥' + unsettledTotal.toLocaleString();
+    document.getElementById('unsettled-count').textContent = unsettled.length + '件';
 
     if (filtered.length === 0) {
       document.getElementById('records-container').innerHTML =
@@ -574,17 +764,25 @@
       const badgeClass = CATEGORY_BADGE[categoryOf(r.method)] || 'badge-other';
 
       return `
-        <div class="record-item">
-          <div class="record-left">
-            <div class="record-name">${esc(r.name)}</div>
-            <div class="record-meta">
-              <span class="method-badge ${badgeClass}">${esc(r.method)}</span>
+        <div class="record-item ${r.settled ? 'is-settled' : ''}">
+          <div class="record-main">
+            <div class="record-left">
+              <div class="record-name">${esc(r.name)}</div>
+              <div class="record-meta">
+                <span class="method-badge ${badgeClass}">${esc(r.method)}</span>
+                ${r.settled ? '<span class="method-badge badge-cash">精算済み</span>' : ''}
+              </div>
+              ${r.memo ? `<div class="record-memo">${esc(r.memo)}</div>` : ''}
             </div>
-            ${r.memo ? `<div class="record-memo">${esc(r.memo)}</div>` : ''}
+            <div class="record-right">
+              <div class="record-amount">¥${Number(r.amount).toLocaleString()}</div>
+              <div class="record-date">${formatDate(r.date)}</div>
+            </div>
           </div>
-          <div class="record-right">
-            <div class="record-amount">¥${Number(r.amount).toLocaleString()}</div>
-            <div class="record-date">${formatDate(r.date)}</div>
+          <div class="record-actions">
+            <button class="action-btn settle-btn ${r.settled ? 'is-settled' : ''}" onclick="toggleSettle('${r.id}', ${r.settled})">${r.settled ? '✓ 精算済み' : '精算済みにする'}</button>
+            <button class="action-btn" onclick="editRecord('${r.id}')">✏️ 編集</button>
+            <button class="action-btn delete-btn" onclick="deleteRecordUI('${r.id}')">🗑 削除</button>
           </div>
         </div>
       `;
@@ -593,10 +791,44 @@
     document.getElementById('records-container').innerHTML = html;
   }
 
+  // --- Aggregation ---
+  function renderAggregation() {
+    const monthlyMap = {};
+    const categoryMap = {};
+
+    allRecords.forEach(r => {
+      const amount = Number(r.amount || 0);
+      const month = r.date ? String(r.date).slice(0, 7) : '不明';
+      monthlyMap[month] = (monthlyMap[month] || 0) + amount;
+
+      const cat = categoryOf(r.method);
+      categoryMap[cat] = (categoryMap[cat] || 0) + amount;
+    });
+
+    const emptyMsg = '<p style="color:#94a3b8; font-size:13px;">データがありません</p>';
+
+    const monthlyHtml = Object.entries(monthlyMap)
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([month, amount]) => `
+        <div class="agg-row"><span class="agg-label">${esc(month)}</span><span class="agg-value">¥${amount.toLocaleString()}</span></div>
+      `).join('') || emptyMsg;
+
+    const categoryHtml = Object.entries(categoryMap)
+      .sort((a, b) => b[1] - a[1])
+      .map(([cat, amount]) => `
+        <div class="agg-row"><span class="agg-label">${esc(cat)}</span><span class="agg-value">¥${amount.toLocaleString()}</span></div>
+      `).join('') || emptyMsg;
+
+    document.getElementById('monthly-summary').innerHTML = monthlyHtml;
+    document.getElementById('category-summary').innerHTML = categoryHtml;
+  }
+
   // --- Settings ---
   function saveSettings() {
     gasUrl = document.getElementById('gas-url').value.trim();
+    gasPass = document.getElementById('gas-pass').value.trim();
     localStorage.setItem('gasUrl', gasUrl);
+    localStorage.setItem('gasPass', gasPass);
     showToast('✓ 設定を保存しました');
   }
 

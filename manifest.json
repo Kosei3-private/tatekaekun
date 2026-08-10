@@ -8,14 +8,16 @@
   "theme_color": "#4f46e5",
   "icons": [
     {
-      "src": "https://placehold.co/192x192/4f46e5/ffffff?text=%E7%AB%8B",
-      "sizes": "192x192",
-      "type": "image/png"
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
     },
     {
-      "src": "https://placehold.co/512x512/4f46e5/ffffff?text=%E7%AB%8B",
-      "sizes": "512x512",
-      "type": "image/png"
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
     }
   ]
 }
